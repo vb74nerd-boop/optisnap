@@ -68,7 +68,7 @@ function tagOnce(xmp: string, tag: string): string {
 function tagList(xmp: string, tag: string): string[] {
   const block = xmp.match(new RegExp(`<${tag}><rdf:Bag>([\\s\\S]*?)</rdf:Bag></${tag}>`, "i"));
   if (!block) return [];
-  return [...block[1].matchAll(/<rdf:li>([\\s\\S]*?)<\/rdf:li>/g)]
+  return [...block[1].matchAll(/<rdf:li>([\s\S]*?)<\/rdf:li>/g)]
     .map((m) => m[1].replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim())
     .filter(Boolean);
 }
@@ -77,9 +77,9 @@ function tagList(xmp: string, tag: string): string[] {
 /** Blocchi canale dall'XMP patch (rdf:Seq con parseType Resource). */
 function parseChannels(xmp: string): ChannelBlock[] {
   const out: ChannelBlock[] = [];
-  const block = xmp.match(/<optisnap:Channels><rdf:Seq>([\\s\\S]*?)<\/rdf:Seq><\/optisnap:Channels>/i);
+  const block = xmp.match(/<optisnap:Channels><rdf:Seq>([\s\S]*?)<\/rdf:Seq><\/optisnap:Channels>/i);
   if (!block) return out;
-  for (const li of block[1].matchAll(/<rdf:li rdf:parseType="Resource">([\\s\\S]*?)<\/rdf:li>/g)) {
+  for (const li of block[1].matchAll(/<rdf:li rdf:parseType="Resource">([\s\S]*?)<\/rdf:li>/g)) {
     const seg = li[1];
     const chan = tagOnce(seg, "optisnap:channel");
     if (!chan) continue;
@@ -244,8 +244,6 @@ function parseExifTiff(b: Uint8Array, tiffStart: number): ExifFields {
         ? ((b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0)
         : ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
     const ifd0 = parseTiffIfd(b, tiffStart, rd32(tiffStart + 4));
-    // NB: keywords va SEMPRE reinizializzato — lo spread condividerebbe l'array
-    // con il costante EMPTY_EXIF e si accumulerebbe tra i file analizzati.
     const out: ExifFields = { ...EMPTY_EXIF, keywords: [] };
 
     const desc = tiffAscii(ifd0.get(0x010e));
@@ -305,7 +303,7 @@ function parseExifTiff(b: Uint8Array, tiffStart: number): ExifFields {
 }
 
 function findExifTiffStart(bytes: Uint8Array): number | null {
-  // JPEG: APP1 con "Exif\u0000\u0000"
+  // JPEG: APP1 con "Exif\0\0"
   if (isJpeg(bytes)) {
     let i = 2;
     while (i + 4 <= bytes.length && bytes[i] === 0xff) {
@@ -313,7 +311,7 @@ function findExifTiffStart(bytes: Uint8Array): number | null {
       if (marker === 0xda) break;
       const len = (bytes[i + 2] << 8) | bytes[i + 3];
       if (marker === 0xe1 && bytes[i + 4] === 0x45 && bytes[i + 5] === 0x78 && bytes[i + 6] === 0x69 && bytes[i + 7] === 0x66) {
-        return i + 10; // salta FF E1 len(2) + "Exif\u0000\u0000"(6)
+        return i + 10; // salta FF E1 len(2) + "Exif\0\0"(6)
       }
       if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
         i += 2;
@@ -331,7 +329,7 @@ function findExifTiffStart(bytes: Uint8Array): number | null {
       const size = bytes[off + 4] | (bytes[off + 5] << 8) | (bytes[off + 6] << 16) | (bytes[off + 7] << 24);
       if (fourcc === "EXIF") {
         const payload = off + 8;
-        // il payload inizia con "Exif\u0000\u0000" o direttamente con il TIFF
+        // il payload inizia con "Exif\0\0" o direttamente con il TIFF
         if (bytes[payload] === 0x45 && bytes[payload + 1] === 0x78) return payload + 6;
         if ((bytes[payload] === 0x49 && bytes[payload + 1] === 0x49) || (bytes[payload] === 0x4d && bytes[payload + 1] === 0x4d)) return payload;
       }
@@ -356,10 +354,11 @@ interface IptcFields {
 const EMPTY_IPTC: IptcFields = { title: "", description: "", byline: "", copyright: "", keywords: [], city: "", found: false };
 
 function parseIptcFromJpeg(bytes: Uint8Array): IptcFields {
-  // NB: keywords va SEMPRE reinizializzato — lo spread condividerrebbe l'array
-  // con il costante EMPTY_IPTC e si accumulerebbe tra i file analizzati.
+  // NB: keywords/channelsFound vanno SEMPRe reinizializzati — lo spread di un
+  // oggetto condividerebbe gli array con i costanti EMPTY_* e si accumulerebbe
+  // tra i file analizzati.
   const out: IptcFields = { ...EMPTY_IPTC, keywords: [] };
-  // cerca i segmenti APP13 "Photoshop 3.0\u0000"
+  // cerca i segmenti APP13 "Photoshop 3.0\0"
   let i = 2;
   while (i + 4 <= bytes.length && bytes[i] === 0xff) {
     const marker = bytes[i + 1];
@@ -370,7 +369,7 @@ function parseIptcFromJpeg(bytes: Uint8Array): IptcFields {
     }
     const len = (bytes[i + 2] << 8) | bytes[i + 3];
     if (marker === 0xed && bytes[i + 4] === 0x50 && bytes[i + 5] === 0x68) {
-      // payload da i+4: "Photoshop 3.0\u0000" + blocchi 8BIM
+      // payload da i+4: "Photoshop 3.0\0" + blocchi 8BIM
       let p = i + 4 + 14;
       const segEnd = i + 2 + len;
       while (p + 12 <= segEnd) {
