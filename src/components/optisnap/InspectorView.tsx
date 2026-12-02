@@ -30,7 +30,19 @@ import { getRecord } from "@/lib/optisnap/db";
 import type { IntegrityReport } from "@/lib/optisnap/registry-types";
 import type { PhotoMeta } from "@/lib/optisnap/types";
 
-export function InspectorView() {
+/**
+ * Props opzionali: quando il shell passa initialPhotoId (foto scelta nella
+ * Library), la vista la apre subito; onConsumePreset segnala al shell che
+ * il preset è stato consumato. Chiamate senza props mantengono il
+ * comportamento autonomo originale (selettore file + chip della galleria).
+ */
+export function InspectorView({
+  initialPhotoId,
+  onConsumePreset,
+}: {
+  initialPhotoId?: string | null;
+  onConsumePreset?: () => void;
+} = {}) {
   const [source, setSource] = useState<{ bytes: Uint8Array; mime: string; name: string; blob: Blob } | null>(null);
   const [fields, setFields] = useState<InspectedFields | null>(null);
   const [meta, setMeta] = useState<PhotoMeta | null>(null);
@@ -84,6 +96,16 @@ export function InspectorView() {
     },
     [loadBytes]
   );
+
+  // Preset dalla Library: apre subito il file indicato e consuma il preset.
+  const consumePresetRef = useRef(onConsumePreset);
+  consumePresetRef.current = onConsumePreset;
+  useEffect(() => {
+    if (initialPhotoId) {
+      void openLibraryItem(initialPhotoId);
+      consumePresetRef.current?.();
+    }
+  }, [initialPhotoId, openLibraryItem]);
 
   const set = useCallback(
     (patch: Partial<InspectedFields>) => {

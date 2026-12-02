@@ -23,6 +23,19 @@ export interface PlatformCopy {
   tagsList?: string;
 }
 
+export type MediaKind = "photo" | "video";
+
+/** Blocco canale letto dall'XMP (optisnap:Channels): copia e tag per piattaforma. */
+export interface ChannelBlock {
+  channel: PlatformKey;
+  name?: string;
+  caption: string;
+  hashtags: string[];
+  altText?: string;
+  format?: string;
+  note?: string;
+}
+
 export interface PhotoMeta {
   title: string;
   altText: string;
@@ -39,6 +52,17 @@ export interface PhotoMeta {
   platformCopy: Record<PlatformKey, PlatformCopy>;
   aiMode?: "ai" | "heuristic";
   generatedAt?: string;
+  /* --- registro e contesto editoriale (patch Ispeziona) --- */
+  /** identificativo di registro scritto nell'XMP (optisnap:RecordId) */
+  recordId?: string;
+  /** forma breve mostrata nell'interfaccia (optisnap:ShortId) */
+  shortId?: string;
+  /** tipologia editoriale (optisnap:Typology) */
+  typology?: string;
+  /** URL di riferimento (optisnap:RefUrl) */
+  refUrl?: string;
+  /** ruolo dell'immagine (optisnap:ImageRole) */
+  role?: string;
 }
 
 export interface CreatorProfile {
@@ -70,6 +94,8 @@ export interface SavedPhoto {
   id: string;
   filename: string;
   mimeType: string;
+  /** "video" per i file MP4/MOV salvati (default "photo"). */
+  kind?: MediaKind;
   width?: number;
   height?: number;
   createdAt: number;

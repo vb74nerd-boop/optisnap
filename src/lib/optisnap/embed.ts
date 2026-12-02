@@ -1,4 +1,5 @@
 import { buildXmp, XMP_NS } from "./xmp";
+import { isVideoMime, writeVideoMeta, readXmpFromMp4, extForVideoMime } from "./video";
 import type { PhotoMeta, VerificationResult } from "./types";
 
 /* ---------------------------------------------- byte helpers */
@@ -254,12 +255,23 @@ export function verifyXmp(xmp: string | null): VerificationResult {
 /* ---------------------------------------------- format conversion */
 
 export interface EmbeddableImage {
+  /** "photo" (implicito) per le immagini JPEG/PNG. */
+  kind?: "photo";
   bytes: Uint8Array;
   mimeType: "image/jpeg" | "image/png";
   converted: boolean;
   width: number;
   height: number;
   blob: Blob;
+}
+
+/** Video MP4/MOV/X-M4V pronto per la scrittura dei metadati (Ispeziona). */
+export interface VideoMedia {
+  kind: "video";
+  bytes: Uint8Array;
+  mimeType: "video/mp4" | "video/quicktime" | "video/x-m4v";
+  blob: Blob;
+  converted: false;
 }
 
 const EMBEDDABLE = new Set(["image/jpeg", "image/jpg", "image/png"]);
@@ -307,13 +319,32 @@ export interface ExportResult {
   verification: VerificationResult;
 }
 
-/** Always exports the image itself with XMP embedded; falls back to a sidecar only if embedding is impossible. */
+/** Esporta il file stesso (immagine o video) con i metadati incorporati. */
 export async function embedAndBuildExport(
-  image: EmbeddableImage,
+  image: EmbeddableImage | VideoMedia,
   meta: PhotoMeta,
   baseName: string
 ): Promise<ExportResult> {
   const xmp = buildXmp(meta);
+
+  /* --- video: tag contenitore + XMP tramite il motore MP4/MOV --- */
+  if (image.kind === "video" || isVideoMime(image.mimeType)) {
+    const tags: Record<string, string> = {
+      title: meta.title,
+      description: meta.caption,
+      creator: meta.creatorName,
+      ...(meta.copyright ? { copyright: meta.copyright } : {}),
+      ...(meta.keywords.length ? { keywords: meta.keywords.join(", ") } : {}),
+    };
+    const written = writeVideoMeta(image.bytes, tags, xmp);
+    if (!written.ok) throw new Error(written.reason || "Scrittura metadati video non riuscita");
+    const blob = new Blob([written.bytes as BlobPart], { type: image.mimeType });
+    const verification = verifyXmp(readXmpFromMp4(written.bytes));
+    const filename = `${(meta.slug || baseName || "video").replace(/[^a-z0-9-_]/gi, "").toLowerCase() || "video"}.${extForVideoMime(image.mimeType)}`;
+    return { blob, filename, mimeType: image.mimeType, verification };
+  }
+
+  /* --- immagini JPEG/PNG --- */
   let bytes: Uint8Array;
   if (image.mimeType === "image/png") bytes = embedXmpInPng(image.bytes, xmp);
   else bytes = embedXmpInJpeg(image.bytes, xmp);
